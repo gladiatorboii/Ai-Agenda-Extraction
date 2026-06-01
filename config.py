@@ -1,0 +1,17 @@
+import os
+from dotenv import load_dotenv
+import re
+
+
+load_dotenv()
+
+# MISTRAL_OCR_CONFIG
+MISTRAL_OCR_ENDPOINT = os.getenv("MISTRAL_OCR_ENDPOINT")
+MISTRAL_API_KEY = os.getenv("MISTRAL_API_KEY")
+MISTRAL_MODEL_NAME = os.getenv("MISTRAL_MODEL_NAME", "mistral-document-ai-2512")
+
+# AZURE OPENAI CONFIG
+AZURE_OPENAI_ENDPOINT = os.getenv("AZURE_OPENAI_ENDPOINT")
+AZURE_OPENAI_KEY = os.getenv("AZURE_OPENAI_KEY")
+AZURE_DEPLOYMENT = os.getenv("AZURE_OPENAI_DEPLOYMENT")
+API_VERSION = os.getenv("OPENAI_API_VERSION")

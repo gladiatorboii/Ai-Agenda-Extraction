@@ -1,0 +1,351 @@
+
+import re
+
+# =========================================================
+# ITEM NUMBER DETECTION
+# =========================================================
+
+def detect_item_number(chunk):
+
+    patterns = [
+
+        r'ITEM\s*NO\.?\s*(\d+)',
+
+        r'AGENDA\s*ITEM\s*[-:]?\s*(\d+)',
+
+        r'Agenda\s*Item\s*[-:]?\s*(\d+)',
+    ]
+
+    for pattern in patterns:
+
+        match = re.search(
+            pattern,
+            chunk,
+            re.I
+        )
+
+        if match:
+            return match.group(1)
+
+    # Table row fallback
+    match = re.search(
+        r'^\s*\|\s*(\d+)\s*\|',
+        chunk,
+        re.M
+    )
+
+    if match:
+        return match.group(1)
+
+    return ""
+
+def detect_heading(chunk):
+
+    if not chunk:
+        return ""
+    heading = ""
+
+    # -----------------------------------------
+    # Normalize raw text
+    # -----------------------------------------
+
+    text = chunk.strip()
+
+    text = re.sub(
+        r'\r',
+        '\n',
+        text
+    )
+
+    # Remove item prefixes
+    text = re.sub(
+        r'^AGENDA\s*ITEM\s*[-:]?\s*\d+\s*',
+        '',
+        text,
+        flags=re.I
+    )
+
+    text = re.sub(
+        r'^ITEM\s*NO\.?\s*\d+\s*',
+        '',
+        text,
+        flags=re.I
+    )
+
+    lines = [
+        line.strip()
+        for line in text.splitlines()
+        if line.strip()
+    ]
+
+    if not lines:
+        return ""
+
+    # -----------------------------------------
+    # Heading must begin with TO / CHAIRMAN etc.
+    # -----------------------------------------
+
+    first_line = lines[0]
+
+    if not re.match(
+        r'^(TO|CHAIRMAN|APPOINTMENT|APPROVAL|RATIFICATION)',
+        first_line,
+        re.I
+    ):
+        return ""
+
+    heading_parts = [first_line]
+
+    # -----------------------------------------
+    # Continue multiline OCR heading
+    # -----------------------------------------
+
+    for line in lines[1:]:
+
+        clean = line.strip()
+
+        # STOP CONDITIONS
+        if re.match(
+            r'^(The Board|Pursuant|As per|Report|RESOLVED THAT)',
+            clean,
+            re.I
+        ):
+            break
+
+        # Stop only on strong narrative starts
+        if re.match(
+            r'^(The Board|Pursuant|As per|The Company|In terms of|Accordingly)',
+            clean,
+            re.I
+        ):
+            break
+
+        # Continue heading if mostly uppercase
+        # Continue heading if:
+        # - uppercase heavy
+        # - OR short continuation fragment
+        # - OR no sentence-ending punctuation
+
+        uppercase_ratio = sum(
+            c.isupper() for c in clean
+        ) / max(len(clean), 1)
+
+        continuation_like = (
+
+            uppercase_ratio > 0.40
+
+            or re.match(
+                r'^(FOR|OF|AND|UNDER|YEAR|QUARTER|ENDED|RECEIVED|COMPANY|SECRETARIES|FINANCIAL|MARCH|APRIL|SEBI|REGULATION)',
+                clean,
+                re.I
+            )
+
+            or (
+                len(clean.split()) <= 12
+                and clean.upper() == clean
+            )
+
+            or (
+                not clean.endswith(".")
+                and len(clean.split()) <= 10
+            )
+        )
+
+        if continuation_like:
+
+            heading_parts.append(clean)
+
+        else:
+            break
+            
+    heading = " ".join(heading_parts)
+    # -----------------------------------------
+    # Cleanup
+    # -----------------------------------------
+
+    heading = re.sub(
+        r'\s+',
+        ' ',
+        heading
+    ).strip()
+
+    heading = re.sub(
+        r'[\:\-\s]+$',
+        '',
+        heading
+    )
+
+    # Remove broken OCR quotes
+    heading = heading.replace("'", "")
+
+    # Hard limit
+    words = heading.split()
+
+    return heading
+
+
+# =========================================================
+# RESOLUTION DETECTION
+# =========================================================
+
+def detect_resolution(chunk):
+
+    match = re.search(
+        r'(RESOLVED THAT[\s\S]*)',
+        chunk,
+        re.I
+    )
+
+    if match:
+        return match.group(1).strip()
+
+    return ""
+
+
+# =========================================================
+# PREAMBLE DETECTION
+# =========================================================
+
+def detect_preamble(
+    chunk,
+    heading,
+    resolution
+):
+
+    working = chunk.strip()
+
+    # -----------------------------------------
+    # Remove agenda item prefix
+    # -----------------------------------------
+
+    working = re.sub(
+        r'^AGENDA\s*ITEM\s*[-:]?\s*\d+\s*',
+        '',
+        working,
+        flags=re.I
+    )
+
+    working = re.sub(
+        r'^ITEM\s*NO\.?\s*\d+\s*',
+        '',
+        working,
+        flags=re.I
+    )
+
+    # -----------------------------------------
+    # Remove heading ONLY from start
+    # -----------------------------------------
+
+    if heading:
+
+        escaped_heading = re.escape(
+            heading.strip()
+        )
+
+        working = re.sub(
+            rf'^{escaped_heading}\.?\s*',
+            '',
+            working,
+            flags=re.I
+        ).strip()
+
+    # -----------------------------------------
+    # Remove resolution
+    # -----------------------------------------
+
+    if resolution:
+
+        resolution_index = working.find(
+            resolution
+        )
+
+        if resolution_index != -1:
+
+            working = working[
+                :resolution_index
+            ].strip()
+
+    # -----------------------------------------
+    # Final cleanup
+    # -----------------------------------------
+
+    working = re.sub(
+        r'^\.+',
+        '',
+        working
+    )
+
+    # Normalize whitespace ONLY at end
+    # Preserve structural newlines
+    working = re.sub(
+        r'[ \t]+',
+        ' ',
+        working
+
+    )
+
+    working = re.sub(
+        r'\n{3,}',
+        '\n\n',
+        working
+    ).strip()
+    return working
+    
+
+# =========================================================
+# TABLE DETECTION
+# =========================================================
+
+def detect_tables(chunk):
+
+    tables = []
+
+    table_blocks = re.findall(
+        r'((?:\|[^\n]+\|[ \t]*\n?)+)',
+        chunk,
+        re.MULTILINE
+    )
+
+    for block in table_blocks:
+
+        if block.count("|") < 6:
+            continue
+
+        tables.append(block.strip())
+
+    return tables
+
+
+# =========================================================
+# FULL BOUNDARY DETECTOR
+# =========================================================
+
+def detect_boundaries(chunk):
+
+    item_number = detect_item_number(chunk)
+
+    heading = detect_heading(chunk)
+
+    resolution = detect_resolution(chunk)
+
+    preamble = detect_preamble(
+        chunk,
+        heading,
+        resolution
+    )
+
+    tables = detect_tables(chunk)
+
+    return {
+
+        "item_number": item_number,
+
+        "heading": heading,
+
+        "preamble": preamble,
+
+        "resolution": resolution,
+
+        "tables": tables
+    }
+

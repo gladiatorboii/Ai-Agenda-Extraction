@@ -1,0 +1,7 @@
+__pycache__/
+logs/
+outputs/
+uploads/
+Samples/
+.env
+*.pyc

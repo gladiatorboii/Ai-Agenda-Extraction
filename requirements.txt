@@ -1,0 +1,30 @@
+# ──────────────────────────────────────────────────────────────────
+# Agenda Extraction Pipeline — Requirements
+# ──────────────────────────────────────────────────────────────────
+# Install: pip install -r requirements.txt
+#
+# System dependencies (install separately):
+#   Tesseract OCR  → https://github.com/tesseract-ocr/tesseract
+#   Poppler        → required by pdf2image
+#     Linux : sudo apt install tesseract-ocr poppler-utils
+#     macOS : brew install tesseract poppler
+#     Windows: see docs for each tool
+# ──────────────────────────────────────────────────────────────────
+
+
+# ── HTTP & environment ────────────────────────────────────────────
+requests==2.33.1          # Docling API calls + Azure OpenAI (llm.py, docling_client.py)
+python-dotenv==1.2.2      # Load .env config (config.py)
+
+# ── PDF processing ────────────────────────────────────────────────
+pypdf==5.9.0              # PDF splitting & chunking before Docling (docling_client.py)
+pdf2image==1.17.0         # Convert PDF pages to images for OCR fallback (docling_client.py)
+
+# ── OCR ───────────────────────────────────────────────────────────
+pytesseract==0.3.13       # OCR fallback when Docling extraction is weak (docling_client.py)
+
+# ── DOCX processing ───────────────────────────────────────────────
+python-docx==1.2.0        # DOCX extraction: paragraphs, tables, tagged blocks (main.py)
+fastapi
+uvicorn
+python-multipart
