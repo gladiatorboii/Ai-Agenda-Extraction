@@ -153,19 +153,34 @@ def extract_text_from_pdf(
 
             if pages:
 
-                markdown_parts = []
+                page_parts = []
 
                 for page in pages:
 
-                    markdown_parts.append(
-                        page.get(
-                            "markdown",
-                            ""
-                        )
+                    page_text = (
+
+                        page.get("text")
+
+                        or page.get("markdown")
+
+                        or ""
+
+                    )
+                    print("\n===== PAGE OCR SAMPLE =====")
+                    print(page_text[:3000])
+                    print("==========================")
+
+                    # add page boundary markers
+                    page_parts.append(
+
+                        f"\n<<PAGE_START>>\n"
+                        f"{page_text}\n"
+                        f"<<PAGE_END>>\n"
+
                     )
 
-                chunk_text = "\n\n".join(
-                    markdown_parts
+                chunk_text = "\n".join(
+                    page_parts
                 )
 
             elif "text" in result:
@@ -183,6 +198,20 @@ def extract_text_from_pdf(
                 )
 
         all_text += "\n" + chunk_text
+        os.makedirs(
+            "logs",
+            exist_ok=True
+        )
+
+        with open(
+            "logs/raw_ocr.txt",
+            "a",
+            encoding="utf-8"
+        ) as f:
+
+            f.write(chunk_text)
+
+            f.write("\n\n<<CHUNK_END>>\n\n")
 
         os.remove(chunk)
 

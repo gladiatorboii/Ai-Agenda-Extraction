@@ -31,11 +31,11 @@ def is_valid_heading(heading):
         return False
 
     # Reject headings too long
-    if len(heading.split()) > 30:
+    if len(heading.split()) > 100:
         return False
 
     # Reject paragraph-like headings
-    if heading.count(".") >= 2:
+    if heading.count(".") >= 12:
         return False
 
     # Too short
@@ -219,6 +219,13 @@ def validate_items(items):
     for item in items:
 
         if not validate_item(item):
+
+            print(
+                f"DROPPED ITEM -> "
+                f"{item.get('item_number')} | "
+                f"{item.get('heading','')[:80]}"
+            )
+
             continue
         valid.append(item)
 

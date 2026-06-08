@@ -7,33 +7,33 @@ def is_toc_chunk(chunk):
         return False
 
     chunk = chunk.strip()
-
     chunk_upper = chunk.upper()
 
     # -------------------------------------------------
-    # REAL AGENDA CONTENT SIGNALS
-    # NEVER classify these as TOC
+    # HARD STOP:
+    # If actual agenda item content exists,
+    # NEVER treat as TOC
     # -------------------------------------------------
+
+    if re.search(
+        r'AGENDA\s*ITEM\s*[-–:]?\s*\d+',
+        chunk_upper,
+        re.I
+    ):
+        return False
 
     agenda_signals = [
 
         "RESOLVED THAT",
-
         "THE BOARD IS REQUESTED",
-
         "PURSUANT TO",
-
         "THE COMPANY",
-
         "THE DIRECTORS",
-
         "EXPLANATORY",
-
         "FINANCIAL YEAR",
-
         "AUDIT COMMITTEE",
-
         "BOARD OF DIRECTORS"
+
     ]
 
     for signal in agenda_signals:
@@ -42,13 +42,17 @@ def is_toc_chunk(chunk):
             return False
 
     # -------------------------------------------------
-    # REAL TOC DETECTION
+    # TOC DETECTION
     # -------------------------------------------------
 
     lines = [
+
         line.strip()
+
         for line in chunk.splitlines()
+
         if line.strip()
+
     ]
 
     short_agenda_lines = 0
@@ -56,29 +60,33 @@ def is_toc_chunk(chunk):
     for line in lines:
 
         if re.match(
-            r'^\d+\.\s+TO\s+',
-            line,
-            re.I
+            r'^\|?\s*\d+\s*[\.\|]\s*',
+            line
         ):
 
             short_agenda_lines += 1
 
-    # Strong TOC signature:
-    # many short agenda summary rows
+    # Require stronger evidence
+
     if (
-        short_agenda_lines >= 5
-        and len(chunk) < 4000
+
+        short_agenda_lines >= 10
+        and len(chunk) < 2500
+        and "PARTICULARS" in chunk_upper
+
     ):
+
         return True
 
-    # -------------------------------------------------
-    # Markdown table fragments only
-    # -------------------------------------------------
+    # tiny markdown table only
 
     if (
+
         chunk.startswith("|")
         and chunk.count("\n") <= 2
+
     ):
+
         return True
 
     return False

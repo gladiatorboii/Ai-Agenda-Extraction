@@ -95,7 +95,7 @@ def parse_tagged_chunk(chunk):
         "preamble": preamble,
         "resolution": resolution,
         "type": item_type,
-        "preamble_tables": [],
+        
         "resolution_tables": [],
         "tables": []
     }

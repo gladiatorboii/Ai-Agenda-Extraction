@@ -113,15 +113,18 @@ def clean_ocr_garbage(text):
         flags=re.I
     )
 
-    text = re.sub(
-        r'[ \t]+',
-        ' ',
-        text
-    )
+    # preserve tables
+    if "|" not in text:
+
+        text = re.sub(
+            r'[ \t]+',
+            ' ',
+            text
+        )
 
     text = re.sub(
-        r'\n+',
-        '\n',
+        r'\n{3,}',
+        '\n\n',
         text
     )
 
@@ -164,13 +167,31 @@ def normalize_ocr_text(text):
     return text
 
 
+
 # =========================================================
 # BUILD STRUCTURED CHUNK
 # =========================================================
 
-def build_structured_chunk(chunk):
+def build_structured_chunk(
+    chunk,
+    global_tables=None
+):
 
-    boundaries = detect_boundaries(chunk)
+    clean_chunk = chunk
+
+    clean_chunk = re.sub(
+
+        r'<<PAGE_(START|END)>>',
+
+        ' ',
+
+        clean_chunk
+
+    )
+
+    boundaries = detect_boundaries(
+        clean_chunk
+    )
     item_number = boundaries.get(
         "item_number",
         ""
@@ -191,41 +212,11 @@ def build_structured_chunk(chunk):
         ""
     )
 
-    detected_tables = boundaries.get(
-        "tables",
-        []
-    )
-    
     # =========================================
     # TABLE PLACEHOLDER INJECTION
     # =========================================
 
-    table_placeholders = []
 
-    for idx, table in enumerate(detected_tables):
-
-        placeholder = f"[[TABLE_{idx}]]"
-
-        table_placeholders.append(placeholder)
-
-        table_content = table.strip()
-
-        # Replace raw markdown table with placeholder
-        if table_content in preamble_candidate:
-
-            preamble_candidate = preamble_candidate.replace(
-                table_content,
-                placeholder
-            )
-
-        else:
-
-            # fallback append ONLY if missing
-            if placeholder not in preamble_candidate:
-
-                preamble_candidate += (
-                    f"\n\n{placeholder}\n"
-                )
 
     structured_chunk = f"""
     HEADING:
@@ -242,9 +233,13 @@ def build_structured_chunk(chunk):
 
         "item_number": item_number,
 
-        "structured_chunk": structured_chunk,
+        "heading": heading_candidate,
 
-        "tables": detected_tables
+        "preamble": preamble_candidate,
+
+        "resolution": resolution_candidate,
+
+        "structured_chunk": structured_chunk
     }
 
 # =========================================================
@@ -253,14 +248,14 @@ def build_structured_chunk(chunk):
 
 def process_single_chunk(
     chunk,
-    prompt_version,
-    global_tables=None
+    prompt_version
 ):
 
     print("\n=== SEMANTIC PARSER ===\n")
 
     boundary_data = build_structured_chunk(
-        chunk
+        chunk,
+        global_tables=None
     )
     boundary_item_number = boundary_data.get(
         "item_number",
@@ -269,10 +264,6 @@ def process_single_chunk(
 
     structured_chunk = boundary_data[
         "structured_chunk"
-    ]
-
-    detected_tables = boundary_data[
-        "tables"
     ]
 
     prompt_module = get_prompts(
@@ -326,24 +317,12 @@ def process_single_chunk(
         res = item.get("resolution")
 
         if isinstance(res, list):
-
             item["resolution"] = " ".join(res)
 
-        item["resolution"] = clean_resolution_text(
-            item.get("resolution", "")
-        )
+        item["resolution"] = clean_resolution_text(item.get("resolution", ""))
 
-        if isinstance(res, str):
-
-            if (
-                "RESOLVED THAT"
-                not in res.upper()
-            ):
-
-                item["resolution"] = ""
-
-        else:
-
+        # Re-read the cleaned value, not the stale `res`
+        if "RESOLVED THAT" not in item["resolution"].upper():
             item["resolution"] = ""
 
         # =================================================
@@ -394,10 +373,19 @@ def process_single_chunk(
                 )
             )
 
+        clean_preamble = item.get(
+            "preamble",
+            ""
+        )
+
+    
+
         item["preamble"] = normalize_ocr_text(
+
             clean_ocr_garbage(
-                item.get("preamble", "")
+                clean_preamble
             )
+
         )
 
         # -------------------------------------------------
@@ -419,11 +407,17 @@ def process_single_chunk(
         ).strip()
 
         # Preserve numbered/bulleted list structure
-        normalized_preamble = re.sub(
-            r'[ \t]+',
-            ' ',
-            preamble_text
-        )
+        if "|" not in preamble_text:
+
+            normalized_preamble = re.sub(
+                r'[ \t]+',
+                ' ',
+                preamble_text
+            )
+
+        else:
+
+            normalized_preamble = preamble_text
 
         # ONLY preserve REAL multiline numbered lists
         normalized_preamble = re.sub(
@@ -459,6 +453,8 @@ def process_single_chunk(
 
         item["preamble"] = normalized_preamble
 
+
+
         # =================================================
         # ITEM NUMBER CLEANUP
         # =================================================
@@ -489,22 +485,11 @@ def process_single_chunk(
 
             if match:
                 item_number = match.group(1)
-                
-        # =================================================
-        # TABLES
-        # =================================================
-        
+
+        # ← DEDENTED: always runs regardless of whether item_number was missing
         item["item_number"] = item_number
-        item["tables"] = [
-            {
-                "content": table
-            }
-            for table in detected_tables
-        ]
-
-        item["preamble_tables"] = []
-
-        item["resolution_tables"] = []
+            
+        item.pop("tables", None)
 
         # =================================================
         # EMPTY FILTER
@@ -519,7 +504,25 @@ def process_single_chunk(
 
         results.append(item)
 
-    return results
+    os.makedirs(
+        "logs",
+        exist_ok=True
+    )
+
+    with open(
+        "logs/parser_output.json",
+        "w",
+        encoding="utf-8"
+    ) as f:
+
+        json.dump(
+               results,
+            f,
+            indent=2,
+            ensure_ascii=False
+        )
+
+    return results            
 
 
 # =========================================================
@@ -529,8 +532,7 @@ def process_single_chunk(
 def safe_process_chunk(
     chunk,
     prompt_version,
-    retries=3,
-    global_tables=None
+    retries=3
 ):
 
     for attempt in range(retries):
@@ -539,8 +541,7 @@ def safe_process_chunk(
 
             result = process_single_chunk(
                 chunk,
-                prompt_version,
-                global_tables=global_tables
+                prompt_version
             )
 
             if result:

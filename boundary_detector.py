@@ -11,9 +11,12 @@ def detect_item_number(chunk):
 
         r'ITEM\s*NO\.?\s*(\d+)',
 
-        r'AGENDA\s*ITEM\s*[-:]?\s*(\d+)',
+        r'AGENDA\s*ITEM\s*[-–:]?\s*(\d+)',
 
-        r'Agenda\s*Item\s*[-:]?\s*(\d+)',
+        r'Agenda\s*Item\s*[-–:]?\s*(\d+)',
+
+        r'AGENDA\s*ITEM\s*[–-]\s*(\d+)'
+
     ]
 
     for pattern in patterns:
@@ -26,13 +29,6 @@ def detect_item_number(chunk):
 
         if match:
             return match.group(1)
-
-    # Table row fallback
-    match = re.search(
-        r'^\s*\|\s*(\d+)\s*\|',
-        chunk,
-        re.M
-    )
 
     if match:
         return match.group(1)
@@ -59,7 +55,7 @@ def detect_heading(chunk):
 
     # Remove item prefixes
     text = re.sub(
-        r'^AGENDA\s*ITEM\s*[-:]?\s*\d+\s*',
+        r'^AGENDA\s*ITEM\s*[-–:]?\s*\d+\s*',
         '',
         text,
         flags=re.I
@@ -86,13 +82,22 @@ def detect_heading(chunk):
     # -----------------------------------------
 
     first_line = lines[0]
+    # Strip markdown headers anywhere in the line (handles "AGENDA ITEM - 2 ### TO ASCERTAIN")
+    first_line = re.sub(r'#+\s*', '', first_line).strip()
+    # Also strip any leftover AGENDA ITEM prefix after markdown removal
+    first_line = re.sub(r'^AGENDA\s*ITEM\s*[-–:]?\s*\d+\s*', '', first_line, flags=re.I).strip()
+    
 
     if not re.match(
-        r'^(TO|CHAIRMAN|APPOINTMENT|APPROVAL|RATIFICATION)',
+        r'^(TO|CHAIRMAN|APPOINTMENT|APPROVAL|RATIFICATION|ANY|LEAVE|NOTED)',
         first_line,
         re.I
     ):
-        return ""
+        # Still save short ALL-CAPS lines as heading (catches "CHAIRMAN OF THE MEETING" etc.)
+        if first_line.isupper() and len(first_line.split()) <= 12:
+            heading_parts = [first_line]
+        else:
+            return ""
 
     heading_parts = [first_line]
 
@@ -106,10 +111,11 @@ def detect_heading(chunk):
 
         # STOP CONDITIONS
         if re.match(
-            r'^(The Board|Pursuant|As per|Report|RESOLVED THAT)',
+            r'^(RESOLVED THAT)',
             clean,
             re.I
         ):
+
             break
 
         # Stop only on strong narrative starts
@@ -289,31 +295,21 @@ def detect_preamble(
         '\n\n',
         working
     ).strip()
+
+    working = re.sub(
+
+        r'^#+\s*',
+
+        '',
+
+        working,
+
+        flags=re.M
+
+    )
     return working
     
 
-# =========================================================
-# TABLE DETECTION
-# =========================================================
-
-def detect_tables(chunk):
-
-    tables = []
-
-    table_blocks = re.findall(
-        r'((?:\|[^\n]+\|[ \t]*\n?)+)',
-        chunk,
-        re.MULTILINE
-    )
-
-    for block in table_blocks:
-
-        if block.count("|") < 6:
-            continue
-
-        tables.append(block.strip())
-
-    return tables
 
 
 # =========================================================
@@ -334,7 +330,7 @@ def detect_boundaries(chunk):
         resolution
     )
 
-    tables = detect_tables(chunk)
+
 
     return {
 
@@ -346,6 +342,6 @@ def detect_boundaries(chunk):
 
         "resolution": resolution,
 
-        "tables": tables
+
     }
 

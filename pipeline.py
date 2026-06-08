@@ -190,11 +190,6 @@ def process_single_chunk(
         ""
     )
 
-    detected_tables = boundaries.get(
-        "tables",
-        []
-    )
-
     prompt_module = get_prompts(
         prompt_version
     )
@@ -407,47 +402,78 @@ def process_single_chunk(
         item["preamble"] = normalized_preamble
 
         # -------------------------------------------------
-        # Item number cleanup
+        # Item number cleanup + robust fallback
         # -------------------------------------------------
 
         item_number = str(
-            boundaries.get("item_number", "")
+            boundaries.get(
+                "item_number",
+                ""
+            )
         ).strip()
 
         item_number = re.sub(
-            r'[^\d]',
-            '',
+            r"[^\d]",
+            "",
             item_number
         )
 
-        if item_number.isdigit():
-            item_number = str(int(item_number))
-
+        # Fallback 1:
         if not item_number:
 
             match = re.search(
-                r'ITEM\s*NO\.?\s*(\d+)',
+
+                r'AGENDA\s*ITEM\s*[-–:]?\s*(\d+)',
+
                 chunk,
-                re.IGNORECASE
+
+                re.I
             )
 
             if match:
+
                 item_number = match.group(1)
+
+        # Fallback 2:
+        if not item_number:
+
+            match = re.search(
+
+                r'ITEM\s*[-–:]?\s*(\d+)',
+
+                chunk,
+
+                re.I
+            )
+
+            if match:
+
+                item_number = match.group(1)
+
+        # Fallback 3:
+        if not item_number:
+
+            heading_text = str(
+                boundaries.get(
+                    "heading",
+                    ""
+                )
+            )
+
+            match = re.search(
+                r'(\d+)',
+                heading_text
+            )
+
+            if match:
+
+                item_number = match.group(1)
+
+        item["item_number"] = item_number
 
         # -----------------------------------------
         # Table row fallback
         # -----------------------------------------
-
-        if not item_number:
-
-            match = re.search(
-                r'^\s*\|\s*(\d+)\s*\|',
-                chunk,
-                re.MULTILINE
-            )
-
-            if match:
-                item_number = match.group(1)
 
         item["item_number"] = item_number
         item["prompt_version"] = prompt_version
@@ -456,14 +482,13 @@ def process_single_chunk(
         item["source_chunk_hash"] = hash(chunk)
 
         # Tables
-        item["preamble_tables"] = []
-        item["resolution_tables"] = []
-        item["tables"] = [
-            {
-                "content": table
-            }
-            for table in detected_tables
-        ]
+      
+        # -------------------------------------------------
+        # Tables
+        # -------------------------------------------------
+
+        # no table attachment architecture anymore
+        item.pop("tables", None)
 
         # -------------------------------------------------
         # Remove empty junk
@@ -547,7 +572,6 @@ def process_chunk_worker(args):
             parsed_results = safe_process_chunk(
                 chunk,
                 version,
-                global_tables=global_tables
             )
         if not parsed_results:
             return []
@@ -559,6 +583,32 @@ def process_chunk_worker(args):
             heading = str(
                 item.get("heading", "")
             ).strip()
+            if not item.get("item_number"):
+
+                print("\n====================")
+                print("MISSING ITEM NUMBER")
+                print("====================")
+
+                print(
+                    "CHUNK INDEX:",
+                    idx + 1
+                )
+
+                print(
+                    chunk[:2000]
+                )
+
+                print("====================\n")
+
+            if not item.get("item_number"):
+
+                print(
+                    "\nMISSING ITEM NUMBER CHUNK:\n"
+                )
+
+                print(
+                    chunk[:1500]
+                )
 
             print(
                 "PROCESSING:",
@@ -609,7 +659,7 @@ def process_chunks(
         return []
     results = []
 
-    MAX_WORKERS = 5
+    MAX_WORKERS = 3
 
     previous_versions = []
     prev = None
@@ -622,9 +672,9 @@ def process_chunks(
         )
 
         previous_versions.append(
-            prev
+            version
         )
-    prev = version
+        prev = version
 
     worker_args = [
         (
@@ -678,7 +728,86 @@ def process_chunks(
                     chunk_results
                 )
 
-        
+        print(
+            "\nRAW PARSED ITEMS:",
+            len(results)
+        )
+
+        print(
+            "RAW ITEM NUMBERS:"
+        )
+
+        print(
+            sorted([
+                str(
+                    x.get(
+                        "item_number",
+                        ""
+                    )
+                )
+
+                for x in results
+            ])
+        )
+
+    deduped = {}
+
+    for item in results:
+
+        num = item.get(
+            "item_number",
+            ""
+        )
+
+        if not num:
+            continue
+
+        existing = deduped.get(num)
+
+        if not existing:
+
+            deduped[num] = item
+
+        else:
+
+            old_len = len(
+                existing.get(
+                    "preamble",
+                    ""
+                )
+            )
+
+            new_len = len(
+                item.get(
+                    "preamble",
+                    ""
+                )
+            )
+
+            if new_len > old_len:
+
+                deduped[num] = item
+
+    results = list(
+        deduped.values()
+    ) 
+    print(
+        "\nAFTER DEDUPE:",
+        len(results)
+    )
+
+    print(
+        sorted([
+            str(
+                x.get(
+                    "item_number",
+                    ""
+                )
+            )
+
+            for x in results
+        ])
+    )   
     # REPAIR
     results = repair_items(results)
 

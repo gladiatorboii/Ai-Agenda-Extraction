@@ -19,6 +19,9 @@ from docx.oxml.text.paragraph import CT_P
 import uuid
 import shutil
 from prompt_selector import (select_prompt_version)
+from table_extractor import extract_tables
+
+
 
 app = FastAPI(
     title="Secretarial AI Agenda Extraction API",
@@ -104,19 +107,11 @@ def extract_text_from_docx(path):
                         ) + " |"
                     )
 
-                table_id = len(extracted_tables)
-
-                placeholder = f"[[RES_TABLE_{table_id}]]"
-
-                text.append(placeholder)
-
-                extracted_tables.append({
-                    "type": "markdown_table",
-                    "content": "\\n".join(markdown)
-                })
+                text.extend(markdown)
+                text.append("")
 
     return {
-        "text": "\\n\\n".join(text),
+        "text": "\n\n".join(text),
         "tables": extracted_tables
     }
 
@@ -195,7 +190,6 @@ def run_pipeline(file_path):
 
     print("STEP 1: Starting pipeline")
 
-    global_tables = []
 
     # =====================================================
     # EXTRACTION
@@ -209,8 +203,6 @@ def run_pipeline(file_path):
 
         doc = extract_text_from_docx(file_path)
 
-        global_tables = doc.get("tables", [])
-
     else:
 
         raise Exception(
@@ -223,6 +215,9 @@ def run_pipeline(file_path):
     print("STEP 2: Text extracted")
 
     text = doc.get("data") or doc.get("text") or ""
+    print("\n===== RAW OCR BEFORE EXTRACTION =====")
+    print(text[:5000])
+    print("\n===== RAW OCR END =====")
 
     if not text:
         raise Exception("No text extracted")
@@ -242,21 +237,74 @@ def run_pipeline(file_path):
     # CLEANING + STRUCTURE
     # =====================================================
 
-    is_pdf_table = (
-        file_path.lower().endswith(".pdf")
-        and "agenda" in text.lower()
+
+    # CLEAN RAW TEXT FIRST
+
+    # -----------------------------------------
+    # TABLE EXTRACTION FIRST
+    # -----------------------------------------
+
+    print("BEFORE TABLE EXTRACTION")
+
+    # -----------------------------------------
+    # TABLE EXTRACTION
+    # -----------------------------------------
+
+    text = extract_tables(
+        text,
+        file_path=file_path
     )
 
-    text = clean_text(
-        text,
-        preserve_tables=is_pdf_table
-    )
+    # -----------------------------------------
+    # CLEANING
+    # -----------------------------------------
+
+    print("START clean_text")
+    
+    print("RAW TEXT LENGTH:", len(text))
+    print(text[:1000])
+    text = clean_text(text)
+
+    print("END clean_text")
+    print("TEXT SIZE:", len(text))
+
+    print("START remove_footer_bleed")
 
     text = remove_footer_bleed(text)
 
-    text = preserve_structure(text)
+    print("END remove_footer_bleed")
+    print("TEXT SIZE:", len(text))
+
+    print("START merge_multiline_agenda_text")
 
     text = merge_multiline_agenda_text(text)
+
+    print("END merge_multiline_agenda_text")
+    print("TEXT SIZE:", len(text))
+
+    # -----------------------------------------
+    # DEBUG LOGS
+    # -----------------------------------------
+
+    os.makedirs(
+        "logs",
+        exist_ok=True
+    )
+
+    with open(
+
+        "logs/text_after_placeholders.txt",
+
+        "w",
+
+        encoding="utf-8"
+
+    ) as f:
+
+        f.write(text)
+
+    pass
+
 
     # =====================================================
     # CHUNKING
@@ -296,10 +344,8 @@ def run_pipeline(file_path):
 
     results = process_chunks(
         chunks,
-        document_type=document_type,
-        global_tables=global_tables
+        document_type=document_type
     )
-
     # =====================================================
     # DEDUPLICATION
     # =====================================================
